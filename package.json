@@ -4,6 +4,7 @@
   "description": "Instagram Group Auto-Messaging Panel (UPSxGOD)",
   "main": "server.js",
   "scripts": {
+    "dev": "node server.js",
     "start": "node server.js"
   },
   "dependencies": {
@@ -17,8 +18,5 @@
   },
   "engines": {
     "node": ">=18.0.0"
-  },
-  "devDependencies": {
-    "vitest": "^4.1.10"
   }
 }
