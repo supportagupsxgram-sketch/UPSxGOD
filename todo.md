@@ -10,3 +10,6 @@
 - [x] Build UPSxGOD dark purple/black UI matching reference screenshot
 - [x] Test locally and save checkpoint
 - [x] Prepare Render deployment archive and notes
+- [x] Create public GitHub repository and push UPSxGOD
+- [x] Create Render web service with Node.js runtime and free plan
+- [x] Verify https://upsxgod.onrender.com/api/health returns HTTP 200
