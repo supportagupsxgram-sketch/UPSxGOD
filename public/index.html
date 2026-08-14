@@ -274,32 +274,30 @@
                 <button onclick="closeAddSessionModal()" class="text-gray-400 hover:text-white"><i class="fa-solid fa-xmark text-lg"></i></button>
             </div>
             
-            <div class="space-y-3 text-xs">
-                <div>
-                    <label class="block text-gray-400 mb-1">LOGIN TYPE</label>
-                    <select id="loginTypeSelect" onchange="toggleLoginInputs()" class="panel-input w-full p-2.5 rounded-lg">
-                        <option value="sessionid">Session ID (sessionid cookie)</option>
-                        <option value="credentials">Username & Password</option>
-                    </select>
-                </div>
-                
-                <div>
-                    <label class="block text-gray-400 mb-1">INSTAGRAM USERNAME</label>
-                    <input type="text" id="modalUsername" class="panel-input w-full p-2.5 rounded-lg" placeholder="e.g. arav_rathore">
-                </div>
-                
-                <div id="sessionIdFieldContainer">
-                    <label class="block text-gray-400 mb-1">SESSION ID (sessionid cookie value)</label>
-                    <input type="text" id="modalSessionId" class="panel-input w-full p-2.5 rounded-lg font-mono" placeholder="instagram sessionid cookie string">
-                </div>
-                
-                <div id="credentialsFieldContainer" class="hidden space-y-3">
-                    <div>
-                        <label class="block text-gray-400 mb-1">PASSWORD</label>
-                        <input type="password" id="modalPassword" class="panel-input w-full p-2.5 rounded-lg" placeholder="Instagram account password">
+                <div class="space-y-3 text-xs">
+                    <!-- Tabs -->
+                    <div class="flex rounded-lg bg-[#141026] p-1 border border-[#2d2448]">
+                        <button type="button" id="tabSessionIdBtn" onclick="switchLoginTab('sessionid')" class="flex-1 py-2 rounded-md font-bold text-center transition bg-purple-600 text-white shadow">Session ID Login</button>
+                        <button type="button" id="tabCredsBtn" onclick="switchLoginTab('credentials')" class="flex-1 py-2 rounded-md font-medium text-center transition text-gray-400 hover:text-white">Username & Password</button>
+                    </div>
+                    <input type="hidden" id="loginTypeSelect" value="sessionid">
+                    
+                    <div id="sessionIdFieldContainer">
+                        <label class="block text-gray-400 mb-1">SESSION ID (sessionid cookie)</label>
+                        <textarea id="modalSessionId" rows="3" class="panel-input w-full p-2.5 rounded-lg font-mono text-xs" placeholder="Paste Instagram sessionid cookie string (Auto-detects username)"></textarea>
+                    </div>
+                    
+                    <div id="credentialsFieldContainer" class="hidden space-y-3">
+                        <div>
+                            <label class="block text-gray-400 mb-1">INSTAGRAM USERNAME</label>
+                            <input type="text" id="modalUsername" class="panel-input w-full p-2.5 rounded-lg" placeholder="e.g. my_instagram_username">
+                        </div>
+                        <div>
+                            <label class="block text-gray-400 mb-1">PASSWORD</label>
+                            <input type="password" id="modalPassword" class="panel-input w-full p-2.5 rounded-lg" placeholder="Instagram account password">
+                        </div>
                     </div>
                 </div>
-            </div>
 
             <div class="flex justify-end gap-2 pt-2">
                 <button onclick="closeAddSessionModal()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-gray-800 text-gray-300 hover:bg-gray-700">Cancel</button>
@@ -571,31 +569,45 @@
         function closeAddSessionModal() {
             document.getElementById('addSessionModal').classList.add('hidden');
         }
-        function toggleLoginInputs() {
-            const type = document.getElementById('loginTypeSelect').value;
+        function switchLoginTab(type) {
+            document.getElementById('loginTypeSelect').value = type;
+            const tabSession = document.getElementById('tabSessionIdBtn');
+            const tabCreds = document.getElementById('tabCredsBtn');
+            const sessionContainer = document.getElementById('sessionIdFieldContainer');
+            const credsContainer = document.getElementById('credentialsFieldContainer');
+            
             if (type === 'sessionid') {
-                document.getElementById('sessionIdFieldContainer').classList.remove('hidden');
-                document.getElementById('credentialsFieldContainer').classList.add('hidden');
+                tabSession.className = "flex-1 py-2 rounded-md font-bold text-center transition bg-purple-600 text-white shadow";
+                tabCreds.className = "flex-1 py-2 rounded-md font-medium text-center transition text-gray-400 hover:text-white";
+                sessionContainer.classList.remove('hidden');
+                credsContainer.classList.add('hidden');
             } else {
-                document.getElementById('sessionIdFieldContainer').classList.add('hidden');
-                document.getElementById('credentialsFieldContainer').classList.remove('hidden');
+                tabCreds.className = "flex-1 py-2 rounded-md font-bold text-center transition bg-purple-600 text-white shadow";
+                tabSession.className = "flex-1 py-2 rounded-md font-medium text-center transition text-gray-400 hover:text-white";
+                credsContainer.classList.remove('hidden');
+                sessionContainer.classList.add('hidden');
             }
         }
+
         function submitAddSession() {
-            const login_type = document.getElementById('loginTypeSelect').value;
-            const username = document.getElementById('modalUsername').value;
-            const sessionid = document.getElementById('modalSessionId').value;
-            const password = document.getElementById('modalPassword').value;
+            const type = document.getElementById('loginTypeSelect').value;
+            const sessionid = document.getElementById('modalSessionId').value.trim();
+            const username = document.getElementById('modalUsername').value.trim();
+            const password = document.getElementById('modalPassword').value.trim();
             
-            if (!username) {
-                alert('Please enter a username');
+            if (type === 'sessionid' && !sessionid) {
+                alert('Please enter your Session ID cookie string');
+                return;
+            }
+            if (type === 'credentials' && (!username || !password)) {
+                alert('Please enter both username and password');
                 return;
             }
             
             fetch('/api/sessions', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({login_type, username, sessionid, password})
+                body: JSON.stringify({type, sessionid, username, password})
             }).then(res => res.json()).then(resp => {
                 if (resp.success) {
                     closeAddSessionModal();

@@ -12,3 +12,7 @@
 - [x] Enforce clean zero-state startup (0 sessions, 0 groups, 0 messages, STOPPED status)
 - [x] Push clean-state fix to GitHub and trigger manual Render deployment via API
 - [x] Verify https://upsxgod.onrender.com/api/state returns clean zero-state (0 sessions, 0 groups)
+- [x] Separate Session ID-only and Username/Password login modes in the Add Session UI
+- [x] Fix session ID backend validation and username auto-detection via currentUser()
+- [ ] Verify the login payloads locally, push the fix to GitHub, and trigger Render deployment
+- [x] Remove failed authentication attempts from persisted session state after returning an error

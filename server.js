@@ -151,9 +151,9 @@ function setCookie(jar, cookie, url) {
 
 async function createInstagramClient(session) {
   const ig = new IgApiClient();
-  ig.state.generateDevice(session.username);
 
   if (session.type === 'sessionid' && session.value) {
+    ig.state.generateDevice(session.value.substring(0, 10));
     await setCookie(
       ig.state.cookieJar,
       `sessionid=${session.value}; Domain=.instagram.com; Path=/`,
@@ -164,6 +164,7 @@ async function createInstagramClient(session) {
   }
 
   if (session.type === 'credentials' && session.username && session.value) {
+    ig.state.generateDevice(session.username);
     await ig.simulate.preLoginFlow();
     const user = await ig.account.login(session.username, session.value);
     return { ig, user };
@@ -326,17 +327,31 @@ app.get('/api/state', (req, res) => {
 });
 
 app.post('/api/sessions', async (req, res) => {
-  const { username, type, value } = req.body;
-  if (!username) {
-    return res.status(400).json({ success: false, error: 'Username is required' });
+  const { username, type, sessionid, password } = req.body;
+  const loginType = type || 'sessionid';
+  let authValue = '';
+  let finalUsername = '';
+
+  if (loginType === 'sessionid') {
+    authValue = (sessionid || '').trim();
+    if (!authValue) {
+      return res.status(400).json({ success: false, error: 'Session ID is required' });
+    }
+    finalUsername = 'pending_session';
+  } else {
+    finalUsername = (username || '').trim();
+    authValue = (password || '').trim();
+    if (!finalUsername || !authValue) {
+      return res.status(400).json({ success: false, error: 'Username and password are required' });
+    }
   }
 
   const newSession = {
     id: Date.now(),
-    username: username.trim(),
+    username: finalUsername,
     status: 'Offline',
-    type: type || 'sessionid',
-    value: value ? value.trim() : '',
+    type: loginType,
+    value: authValue,
     lastLogin: null,
     error: null,
   };
@@ -344,7 +359,13 @@ app.post('/api/sessions', async (req, res) => {
   sessions.push(newSession);
   persistSessions();
 
-  await connectSession(newSession);
+  const success = await connectSession(newSession);
+  if (!success && newSession.status === 'Error') {
+    sessions = sessions.filter((session) => session.id !== newSession.id);
+    persistSessions();
+    broadcastState();
+    return res.status(400).json({ success: false, error: newSession.error || 'Failed to authenticate session' });
+  }
   broadcastState();
   res.json({ success: true, session: safeSession(newSession), sessions: sessions.map(safeSession) });
 });
