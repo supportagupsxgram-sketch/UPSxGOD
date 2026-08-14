@@ -13,3 +13,6 @@
 - [x] Create public GitHub repository and push UPSxGOD
 - [x] Create Render web service with Node.js runtime and free plan
 - [x] Verify https://upsxgod.onrender.com/api/health returns HTTP 200
+- [ ] Remove hardcoded dummy sessions, groups, messages, and persisted demo state
+- [ ] Enforce clean startup with zero stats and STOPPED bot status
+- [ ] Verify only user-added sessions appear and push the clean-state fix to GitHub

@@ -1,16 +1,22 @@
-const express = require('express');
-const http = require('http');
-const path = require('path');
-const fs = require('fs');
-const cors = require('cors');
-const axios = require('axios');
-const { Server } = require('socket.io');
-const { IgApiClient } = require('instagram-private-api');
+import express from 'express';
+import http from 'http';
+import { Server } from 'socket.io';
+import path from 'path';
+import fs from 'fs';
+import cors from 'cors';
+import { IgApiClient } from 'instagram-private-api';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
-  cors: { origin: '*', methods: ['GET', 'POST', 'DELETE'] },
+  cors: {
+    origin: '*',
+    methods: ['GET', 'POST'],
+  },
 });
 
 app.use(cors());
@@ -42,28 +48,15 @@ function saveJson(filePath, value) {
   fs.renameSync(temporaryPath, filePath);
 }
 
-const defaultSessions = [
-  { id: 1, username: 'aarav_rathore', status: 'Online', type: 'sessionid', value: 'mock_1', demo: true },
-  { id: 2, username: 'rathore_07', status: 'Online', type: 'sessionid', value: 'mock_2', demo: true },
-  { id: 3, username: 'upsx_king', status: 'Online', type: 'sessionid', value: 'mock_3', demo: true },
-  { id: 4, username: 'dark_soulx', status: 'Online', type: 'sessionid', value: 'mock_4', demo: true },
-  { id: 5, username: 'rathore.x', status: 'Error', type: 'credentials', value: '', demo: true },
-  { id: 6, username: 'test_account', status: 'Offline', type: 'sessionid', value: 'mock_6', demo: true },
-];
-
-let sessions = loadJson(FILES.sessions, defaultSessions).map((session) => ({
+// Clean initial state: zero seeded accounts or demo groups
+let sessions = loadJson(FILES.sessions, []).map((session) => ({
   ...session,
   id: Number(session.id),
   type: session.type || session.login_type || 'sessionid',
   value: session.value || session.sessionid || '',
-  demo: Boolean(session.demo || String(session.value || '').startsWith('mock_')),
 }));
 
-let groups = loadJson(FILES.groups, [
-  { id: 'thread_101', name: 'Gaming Elite HQ', source: 'Auto', account: 'aarav_rathore' },
-  { id: 'thread_102', name: 'Crypto & NFT Vips', source: 'Auto', account: 'aarav_rathore' },
-  { id: 'thread_103', name: 'Instagram Growth Club', source: 'Manual', account: 'Admin' },
-]);
+let groups = loadJson(FILES.groups, []);
 
 let config = {
   messages: [
@@ -93,10 +86,6 @@ const stats = {
   errorCount: 0,
   lastActivity: null,
 };
-
-function sleep(milliseconds) {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
-}
 
 function safeSession(session) {
   return {
@@ -169,7 +158,7 @@ async function createInstagramClient(session) {
   const ig = new IgApiClient();
   ig.state.generateDevice(session.username);
 
-  if (session.type === 'sessionid' && session.value && !session.demo) {
+  if (session.type === 'sessionid' && session.value) {
     await setCookie(
       ig.state.cookieJar,
       `sessionid=${session.value}; Domain=.instagram.com; Path=/`,
@@ -179,7 +168,7 @@ async function createInstagramClient(session) {
     return { ig, user };
   }
 
-  if (session.type === 'credentials' && session.username && session.value && !session.demo) {
+  if (session.type === 'credentials' && session.username && session.value) {
     await ig.simulate.preLoginFlow();
     const user = await ig.account.login(session.username, session.value);
     return { ig, user };
@@ -189,12 +178,6 @@ async function createInstagramClient(session) {
 }
 
 async function connectSession(session, announce = true) {
-  if (session.demo) {
-    session.status = session.status === 'Error' ? 'Error' : session.status || 'Online';
-    if (announce) addLog(`${session.username} is ready in demo mode`, 'INFO');
-    return true;
-  }
-
   try {
     const result = await createInstagramClient(session);
     if (!result) throw new Error('Provide a valid session ID or password');
@@ -218,7 +201,7 @@ async function connectSession(session, announce = true) {
 
 async function hydratePersistedSessions() {
   for (const session of sessions) {
-    if (!session.demo && session.value && session.status === 'Online') {
+    if (session.value && session.status === 'Online') {
       await connectSession(session, false);
     }
   }
@@ -228,9 +211,6 @@ async function hydratePersistedSessions() {
 async function fetchGroupsForSession(session) {
   const client = clients.get(session.id);
   if (!client) {
-    if (session.demo) {
-      return groups.filter((group) => group.account === session.username || group.source === 'Manual');
-    }
     throw new Error('Session is not authenticated');
   }
 
@@ -260,7 +240,7 @@ async function sendToGroup(session, group, message) {
   const client = clients.get(session.id);
   if (client) {
     await client.entity.directThread(group.id).broadcastText(message);
-  } else if (!session.demo) {
+  } else {
     throw new Error('Session client is unavailable');
   }
 }
@@ -279,230 +259,262 @@ async function runAutomationLoop() {
       const currentRound = stats.roundCount;
       addLog(`--- Starting Message Round #${currentRound} ---`, 'INFO');
 
-      const onlineSessions = sessions.filter((session) => session.status === 'Online');
-      if (!onlineSessions.length) {
-        addLog('No online sessions available. Retrying in 30 seconds...', 'ERROR');
-        await sleep(30000);
-        continue;
-      }
-      if (!groups.length) {
-        addLog('No target groups available. Add groups before starting the bot.', 'ERROR');
-        await sleep(30000);
+      const onlineSessions = sessions.filter((s) => s.status === 'Online');
+      if (onlineSessions.length === 0 || groups.length === 0) {
+        addLog('No online sessions or target groups available. Pausing loop for 15 seconds...', 'WARN');
+        await new Promise((resolve) => setTimeout(resolve, 15000));
         continue;
       }
 
-      const messages = Array.isArray(config.messages) && config.messages.length ? config.messages : ['Hello from UPSxGOD!'];
-      const shouldRename = currentRound % Math.max(1, Number(config.renameFrequency) || 3) === 0;
-      const baseName = config.groupBaseName || 'UPSxGOD VIP Chat';
+      const shouldRename = currentRound > 0 && currentRound % (Number(config.renameFrequency) || 3) === 0;
 
-      for (const group of groups) {
+      for (const session of onlineSessions) {
         if (!botRunning) break;
+        const client = clients.get(session.id);
+        if (!client) continue;
 
-        if (shouldRename) {
-          const renameSession = onlineSessions.find((session) => clients.has(session.id)) || onlineSessions[0];
-          const nextTitle = `${baseName} ${EMOJIS[Math.floor(Math.random() * EMOJIS.length)]}`;
-          try {
-            await renameGroup(group, nextTitle, renameSession);
-          } catch (error) {
-            stats.errorCount += 1;
-            addLog(`Failed to rename ${group.id}: ${error.message}`, 'ERROR');
-          }
-        }
-
-        for (const session of onlineSessions) {
+        for (const group of groups) {
           if (!botRunning) break;
-          const message = messages[messageIndex % messages.length];
-          messageIndex += 1;
-          addLog(`Sending message to (${session.username}) -> @${group.name}`, 'SENT');
+          const messageText = config.messages[messageIndex % config.messages.length];
+          messageIndex++;
+
           try {
-            await sendToGroup(session, group, message);
+            addLog(`Sending message to (${session.username}) -> @${group.name}`, 'SENT');
+            await sendToGroup(session, group, messageText);
             stats.totalSent += 1;
             stats.successCount += 1;
-            addLog(`Message sent successfully to (${session.username})`, 'SUCCESS');
+            addLog(`Message sent successfully to (${session.username}) -> @${group.name}`, 'SUCCESS');
           } catch (error) {
             stats.errorCount += 1;
-            session.error = error.message;
-            addLog(`Message failed for (${session.username}) -> @${group.name}: ${error.message}`, 'ERROR');
+            addLog(`Failed to send message from (${session.username}) to @${group.name}: ${error.message}`, 'ERROR');
           }
-          broadcastState();
-          await sleep(randomDelayMilliseconds());
+
+          const delay = randomDelayMilliseconds();
+          await new Promise((resolve) => setTimeout(resolve, delay));
+        }
+
+        if (shouldRename && botRunning) {
+          const randomEmoji = EMOJIS[Math.floor(Math.random() * EMOJIS.length)];
+          const newTitle = `${config.groupBaseName || 'UPSxGOD VIP'} ${randomEmoji}`;
+          for (const group of groups) {
+            try {
+              await renameGroup(group, newTitle, session);
+            } catch (error) {
+              addLog(`Failed to rename group ${group.id}: ${error.message}`, 'WARN');
+            }
+          }
         }
       }
 
-      if (!botRunning) break;
-      addLog(`Round #${currentRound} completed. Pausing for ${Number(config.roundPause) || 300} seconds...`, 'INFO');
-      const pauseUntil = Date.now() + Math.max(0, Number(config.roundPause) || 300) * 1000;
-      while (botRunning && Date.now() < pauseUntil) await sleep(1000);
+      const pauseSeconds = Number(config.roundPause) || 300;
+      addLog(`Round #${currentRound} completed. Waiting ${pauseSeconds} seconds before next round...`, 'INFO');
+      for (let s = 0; s < pauseSeconds && botRunning; s++) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
     }
+  } catch (error) {
+    addLog(`Automation loop error: ${error.message}`, 'ERROR');
   } finally {
     botRunning = false;
-    automationPromise = null;
-    addLog('Bot automation loop stopped.', 'INFO');
     broadcastState();
+    addLog('Bot stopped.', 'INFO');
   }
 }
 
-function scheduleKeepAlive() {
-  const renderUrl = process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL;
-  if (!renderUrl) return;
-  setInterval(async () => {
-    try {
-      await axios.get(`${renderUrl.replace(/\/$/, '')}/api/health`, { timeout: 15000 });
-      console.log(`[KeepAlive] Self-pinged ${renderUrl}`);
-    } catch (error) {
-      console.warn(`[KeepAlive] Ping failed: ${error.message}`);
-    }
-  }, 10 * 60 * 1000);
-}
-
-io.on('connection', (socket) => {
-  socket.emit('initial_state', publicState());
-  socket.on('request_state', () => socket.emit('initial_state', publicState()));
+// REST Endpoints
+app.get('/api/health', (req, res) => {
+  res.json({ ok: true, service: 'UPSxGOD', timestamp: new Date().toISOString() });
 });
 
-app.get('/api/health', (req, res) => res.json({ ok: true, service: 'UPSxGOD', timestamp: new Date().toISOString() }));
-app.get('/api/status', (req, res) => res.json(publicState()));
-app.get('/api/sessions', (req, res) => res.json(sessions.map(safeSession)));
-app.get('/api/groups', (req, res) => res.json(groups));
-app.get('/api/logs', (req, res) => res.json(logs));
-app.get('/api/config', (req, res) => res.json(config));
+app.get('/api/state', (req, res) => {
+  res.json(publicState());
+});
 
 app.post('/api/sessions', async (req, res) => {
-  const { login_type: loginType = 'sessionid', username, sessionid, password } = req.body || {};
-  if (!username) return res.status(400).json({ success: false, error: 'Username is required' });
-  if (loginType === 'sessionid' && !sessionid) return res.status(400).json({ success: false, error: 'Session ID is required' });
-  if (loginType === 'credentials' && !password) return res.status(400).json({ success: false, error: 'Password is required' });
-
-  const id = sessions.length ? Math.max(...sessions.map((session) => session.id)) + 1 : 1;
-  const session = {
-    id,
-    username: String(username).trim(),
-    status: 'Offline',
-    type: loginType,
-    value: loginType === 'sessionid' ? String(sessionid).trim() : String(password),
-    demo: false,
-  };
-  sessions.push(session);
-  const connected = await connectSession(session);
-  persistSessions();
-  broadcastState();
-  res.json({ success: true, session: safeSession(session), connected });
-});
-
-app.post('/api/sessions/:id', async (req, res) => {
-  const session = getSession(req.params.id);
-  const action = req.body?.action;
-  if (!session) return res.status(404).json({ success: false, error: 'Session not found' });
-
-  if (action === 'play') {
-    const connected = await connectSession(session);
-    session.status = connected ? 'Online' : 'Error';
-  } else if (action === 'stop') {
-    session.status = 'Offline';
-    clients.delete(session.id);
-    addLog(`${session.username} session stopped`, 'INFO');
-  } else {
-    return res.status(400).json({ success: false, error: 'Unknown session action' });
+  const { username, type, value } = req.body;
+  if (!username) {
+    return res.status(400).json({ success: false, error: 'Username is required' });
   }
+
+  const newSession = {
+    id: Date.now(),
+    username: username.trim(),
+    status: 'Offline',
+    type: type || 'sessionid',
+    value: value ? value.trim() : '',
+    lastLogin: null,
+    error: null,
+  };
+
+  sessions.push(newSession);
   persistSessions();
+
+  await connectSession(newSession);
   broadcastState();
-  res.json({ success: true, session: safeSession(session) });
+  res.json({ success: true, session: safeSession(newSession), sessions: sessions.map(safeSession) });
 });
 
-app.delete('/api/sessions/:id', (req, res) => {
-  const id = Number(req.params.id);
+app.post('/api/sessions/:id/action', async (req, res) => {
+  const { id } = req.params;
+  const { action } = req.body;
   const session = getSession(id);
-  if (!session) return res.status(404).json({ success: false, error: 'Session not found' });
-  clients.delete(id);
-  sessions = sessions.filter((item) => item.id !== id);
-  persistSessions();
-  addLog(`Session #${id} (${session.username}) deleted`, 'INFO');
+  if (!session) {
+    return res.status(404).json({ success: false, error: 'Session not found' });
+  }
+
+  if (action === 'start' || action === 'play') {
+    await connectSession(session);
+  } else if (action === 'stop') {
+    clients.delete(session.id);
+    session.status = 'Offline';
+    persistSessions();
+    addLog(`Session ${session.username} stopped.`, 'INFO');
+  } else if (action === 'delete') {
+    clients.delete(session.id);
+    sessions = sessions.filter((s) => s.id !== session.id);
+    persistSessions();
+    addLog(`Session ${session.username} deleted.`, 'INFO');
+  }
+
   broadcastState();
-  res.json({ success: true });
+  res.json({ success: true, sessions: sessions.map(safeSession) });
 });
 
 app.post('/api/groups', async (req, res) => {
-  const { action = 'manual', thread_id: threadId, name, session_id: sessionId } = req.body || {};
+  const { action, thread_id, name, account_id } = req.body;
+
   if (action === 'auto') {
-    const session = getSession(sessionId) || sessions.find((item) => item.status === 'Online');
-    if (!session) return res.status(400).json({ success: false, error: 'Add or start an online session first' });
+    const session = getSession(account_id) || sessions.find((s) => s.status === 'Online');
+    if (!session) {
+      return res.status(400).json({ success: false, error: 'No active online session available to auto-fetch groups' });
+    }
+
     try {
+      addLog(`Fetching direct groups for ${session.username}...`, 'INFO');
       const fetched = await fetchGroupsForSession(session);
-      let added = 0;
-      for (const group of fetched) {
-        if (!groups.some((existing) => existing.id === group.id)) {
-          groups.push(group);
-          added += 1;
+      for (const item of fetched) {
+        if (!groups.some((g) => g.id === item.id)) {
+          groups.push(item);
         }
       }
       saveJson(FILES.groups, groups);
-      addLog(`Auto-fetched ${fetched.length} groups from (${session.username}); ${added} new groups added`, 'SUCCESS');
+      addLog(`Successfully fetched ${fetched.length} groups for ${session.username}`, 'SUCCESS');
       broadcastState();
-      return res.json({ success: true, groups, fetched: fetched.length, added });
+      return res.json({ success: true, groups });
     } catch (error) {
-      addLog(`Group fetch failed for (${session.username}): ${error.message}`, 'ERROR');
-      return res.status(502).json({ success: false, error: error.message });
+      addLog(`Failed to fetch groups for ${session.username}: ${error.message}`, 'ERROR');
+      return res.status(500).json({ success: false, error: error.message });
     }
   }
 
-  const cleanedId = normalizeThreadId(threadId);
-  if (!cleanedId) return res.status(400).json({ success: false, error: 'Thread ID or Instagram thread link is required' });
-  if (!groups.some((group) => group.id === cleanedId)) {
-    groups.push({ id: cleanedId, name: name || `Instagram Group ${cleanedId}`, source: 'Manual', account: 'Admin' });
-    saveJson(FILES.groups, groups);
-    addLog(`Manual group added: ${name || cleanedId} (${cleanedId})`, 'SUCCESS');
+  const cleanThreadId = normalizeThreadId(thread_id);
+  if (!cleanThreadId) {
+    return res.status(400).json({ success: false, error: 'Valid Thread ID or Instagram direct link is required' });
   }
+
+  if (groups.some((g) => g.id === cleanThreadId)) {
+    return res.status(400).json({ success: false, error: 'Group already exists in target list' });
+  }
+
+  const newGroup = {
+    id: cleanThreadId,
+    name: name ? name.trim() : `Group ${cleanThreadId}`,
+    source: 'Manual',
+    account: 'Admin',
+    createdAt: new Date().toISOString(),
+  };
+
+  groups.push(newGroup);
+  saveJson(FILES.groups, groups);
+  addLog(`Added manual target group @${newGroup.name} (${newGroup.id})`, 'SUCCESS');
   broadcastState();
   res.json({ success: true, groups });
 });
 
 app.delete('/api/groups/:id', (req, res) => {
-  const groupId = String(req.params.id);
-  groups = groups.filter((group) => group.id !== groupId);
+  const { id } = req.params;
+  const group = groups.find((g) => g.id === id);
+  groups = groups.filter((g) => g.id !== id);
   saveJson(FILES.groups, groups);
-  addLog(`Group ${groupId} removed`, 'INFO');
+  if (group) {
+    addLog(`Removed target group @${group.name}`, 'INFO');
+  }
   broadcastState();
-  res.json({ success: true });
+  res.json({ success: true, groups });
 });
 
-app.post('/api/config', (req, res) => {
-  const body = req.body || {};
-  config = {
-    ...config,
-    ...body,
-    messages: Array.isArray(body.messages) ? body.messages.filter(Boolean) : config.messages,
-    delayMin: Math.max(0, Number(body.delayMin ?? config.delayMin)),
-    delayMax: Math.max(0, Number(body.delayMax ?? config.delayMax)),
-    roundPause: Math.max(0, Number(body.roundPause ?? config.roundPause)),
-    renameFrequency: Math.max(1, Number(body.renameFrequency ?? config.renameFrequency)),
-  };
-  saveJson(FILES.config, config);
-  addLog('Panel configuration updated', 'SUCCESS');
+app.post('/api/messages', (req, res) => {
+  const { messages } = req.body;
+  if (Array.isArray(messages)) {
+    config.messages = messages.filter((m) => typeof m === 'string' && m.trim().length > 0);
+    saveJson(FILES.config, config);
+    addLog('Message templates updated.', 'SUCCESS');
+  }
   broadcastState();
   res.json({ success: true, config });
 });
 
-app.post('/api/bot/toggle', (req, res) => {
-  const action = req.body?.action;
-  if (action === 'start' && !botRunning) {
-    botRunning = true;
-    automationPromise = runAutomationLoop();
-    addLog('BOT STARTED - Group auto-messaging is active', 'SUCCESS');
-  } else if (action === 'stop' && botRunning) {
-    botRunning = false;
-    addLog('BOT STOP REQUESTED by user', 'INFO');
-  }
+app.post('/api/config', (req, res) => {
+  const { delayMin, delayMax, roundPause, renameFrequency, groupBaseName } = req.body;
+  if (delayMin !== undefined) config.delayMin = Number(delayMin);
+  if (delayMax !== undefined) config.delayMax = Number(delayMax);
+  if (roundPause !== undefined) config.roundPause = Number(roundPause);
+  if (renameFrequency !== undefined) config.renameFrequency = Number(renameFrequency);
+  if (groupBaseName !== undefined) config.groupBaseName = String(groupBaseName).trim();
+
+  saveJson(FILES.config, config);
+  addLog('Automation configuration updated.', 'SUCCESS');
   broadcastState();
-  res.json({ success: true, bot_running: botRunning });
+  res.json({ success: true, config });
 });
 
-app.delete('/api/logs', (req, res) => {
+app.post('/api/bot/action', async (req, res) => {
+  const { action } = req.body;
+  if (action === 'start') {
+    if (!botRunning) {
+      const onlineCount = sessions.filter((s) => s.status === 'Online').length;
+      if (onlineCount === 0) {
+        return res.status(400).json({ success: false, error: 'Cannot start bot: No online sessions available' });
+      }
+      if (groups.length === 0) {
+        return res.status(400).json({ success: false, error: 'Cannot start bot: No target groups configured' });
+      }
+      botRunning = true;
+      automationPromise = runAutomationLoop();
+    }
+  } else if (action === 'stop') {
+    botRunning = false;
+  }
+
+  broadcastState();
+  res.json({ success: true, botRunning, stats });
+});
+
+app.post('/api/logs/clear', (req, res) => {
   logs = [];
   persistLogs();
-  io.emit('logs_cleared');
   broadcastState();
-  res.json({ success: true });
+  res.json({ success: true, logs });
 });
+
+io.on('connection', (socket) => {
+  socket.emit('state_update', publicState());
+});
+
+// Render keep-alive self ping
+function scheduleKeepAlive() {
+  const pingUrl = process.env.RENDER_EXTERNAL_URL ? `${process.env.RENDER_EXTERNAL_URL}/api/health` : null;
+  if (!pingUrl) return;
+
+  setInterval(async () => {
+    try {
+      await fetch(pingUrl);
+      console.log('[KeepAlive] Self-ping successful');
+    } catch (error) {
+      console.warn('[KeepAlive] Self-ping failed:', error.message);
+    }
+  }, 10 * 60 * 1000);
+}
 
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
@@ -519,8 +531,8 @@ function startServer() {
   return server;
 }
 
-if (require.main === module) {
-  startServer();
-}
+import.meta.url; // ES module indicator
 
-module.exports = { app, server, startServer };
+startServer();
+
+export { app, server, startServer };

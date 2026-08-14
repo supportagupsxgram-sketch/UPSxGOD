@@ -2,6 +2,7 @@
   "name": "upsx-panel",
   "version": "1.0.0",
   "description": "Instagram Group Auto-Messaging Panel (UPSxGOD)",
+  "type": "module",
   "main": "server.js",
   "scripts": {
     "dev": "node server.js",
