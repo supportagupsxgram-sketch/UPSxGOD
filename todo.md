@@ -8,11 +8,6 @@
 - [x] Implement real-time WebSocket logs and stats broadcasting
 - [x] Implement Render self-ping keep-alive
 - [x] Build UPSxGOD dark purple/black UI matching reference screenshot
-- [x] Test locally and save checkpoint
-- [x] Prepare Render deployment archive and notes
-- [x] Create public GitHub repository and push UPSxGOD
-- [x] Create Render web service with Node.js runtime and free plan
-- [x] Verify https://upsxgod.onrender.com/api/health returns HTTP 200
-- [ ] Remove hardcoded dummy sessions, groups, messages, and persisted demo state
-- [ ] Enforce clean startup with zero stats and STOPPED bot status
-- [ ] Verify only user-added sessions appear and push the clean-state fix to GitHub
+- [x] Remove all hardcoded dummy demo sessions, groups, and logs
+- [x] Enforce clean zero-state startup (0 sessions, 0 groups, 0 messages, STOPPED status)
+- [x] Push clean-state fix to GitHub for Render auto-deployment

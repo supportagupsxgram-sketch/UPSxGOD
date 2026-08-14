@@ -58,19 +58,14 @@ let sessions = loadJson(FILES.sessions, []).map((session) => ({
 
 let groups = loadJson(FILES.groups, []);
 
+const loadedConfig = loadJson(FILES.config, {});
 let config = {
-  messages: [
-    '🔥 Hey everyone! Check out our new VIP community for exclusive growth tips!',
-    '🚀 Boost your reach instantly! DM for details.',
-    '💎 Active group! Drop your links and engage!',
-    '⭐ Welcome new members! Let\'s grow together.',
-  ],
-  groupBaseName: 'UPSxGOD VIP Chat',
-  delayMin: 10,
-  delayMax: 13,
-  roundPause: 300,
-  renameFrequency: 3,
-  ...loadJson(FILES.config, {}),
+  messages: loadedConfig.messages || [],
+  groupBaseName: loadedConfig.groupBaseName || 'UPSxGOD VIP Chat',
+  delayMin: loadedConfig.delayMin ?? 10,
+  delayMax: loadedConfig.delayMax ?? 13,
+  roundPause: loadedConfig.roundPause ?? 300,
+  renameFrequency: loadedConfig.renameFrequency ?? 3,
 };
 
 let logs = loadJson(FILES.logs, []);
