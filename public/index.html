@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UPSxGOD - Instagram Group Auto-Messaging Panel</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <!-- FontAwesome icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Socket.IO client -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+    <style>
+        body {
+            background-color: #0b0914;
+            color: #e2e8f0;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+        }
+        .panel-card {
+            background-color: #131022;
+            border: 1px solid #2d2448;
+            border-radius: 0.75rem;
+        }
+        .panel-input {
+            background-color: #1a1630;
+            border: 1px solid #362a59;
+            color: #ffffff;
+        }
+        .panel-input:focus {
+            outline: none;
+            border-color: #7c3aed;
+        }
+        .btn-purple {
+            background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%);
+            transition: all 0.2s ease;
+        }
+        .btn-purple:hover {
+            background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%);
+            box-shadow: 0 0 15px rgba(124, 58, 237, 0.4);
+        }
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 6px;
+        }
+        .status-online { background-color: #22c55e; box-shadow: 0 0 8px #22c55e; }
+        .status-error { background-color: #ef4444; box-shadow: 0 0 8px #ef4444; }
+        .status-offline { background-color: #94a3b8; }
+        
+        .badge-success { background-color: rgba(34, 197, 94, 0.15); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.3); }
+        .badge-error { background-color: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); }
+        .badge-sent { background-color: rgba(234, 179, 8, 0.15); color: #facc15; border: 1px solid rgba(234, 179, 8, 0.3); }
+        .badge-info { background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.3); }
+        
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #131022;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #362a59;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body class="min-h-screen pb-24">
+
+    <!-- Top Header -->
+    <header class="flex justify-between items-center px-4 py-3 bg-[#131022]/80 backdrop-blur border-b border-[#2d2448] sticky top-0 z-50">
+        <button id="menuBtn" class="text-gray-300 hover:text-white text-lg p-2">
+            <i class="fa-solid fa-bars"></i>
+        </button>
+        <div class="text-center">
+            <h1 class="font-extrabold text-xl tracking-wider bg-gradient-to-r from-purple-400 to-indigo-300 bg-clip-text text-transparent">UPSxGOD</h1>
+            <p class="text-[10px] text-gray-400 tracking-widest uppercase -mt-1">PANEL</p>
+        </div>
+        <div id="botStatusBadge" class="flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-emerald-950/80 border border-emerald-800/60 text-emerald-400">
+            <span class="status-dot status-online animate-pulse" id="botStatusDot"></span>
+            <span id="botStatusText">RUNNING</span>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="max-w-4xl mx-auto p-4 space-y-6">
+
+        <!-- STATS BAR -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div class="panel-card p-3 flex flex-col justify-between">
+                <span class="text-xs text-gray-400">Rounds Completed</span>
+                <span id="statRounds" class="text-xl font-bold text-purple-300 mt-1">0</span>
+            </div>
+            <div class="panel-card p-3 flex flex-col justify-between">
+                <span class="text-xs text-gray-400">Messages Sent</span>
+                <span id="statSent" class="text-xl font-bold text-emerald-400 mt-1">0</span>
+            </div>
+            <div class="panel-card p-3 flex flex-col justify-between">
+                <span class="text-xs text-gray-400">Active Sessions</span>
+                <span id="statOnline" class="text-xl font-bold text-blue-400 mt-1">0 / 0</span>
+            </div>
+            <div class="panel-card p-3 flex flex-col justify-between">
+                <span class="text-xs text-gray-400">Target Groups</span>
+                <span id="statGroups" class="text-xl font-bold text-yellow-400 mt-1">0</span>
+            </div>
+        </div>
+
+        <!-- MASTER START / STOP BUTTON BAR -->
+        <div class="panel-card p-4 flex items-center justify-between">
+            <div>
+                <h2 class="text-sm font-bold text-gray-200">AUTOMATION CONTROL</h2>
+                <p class="text-xs text-gray-400">24/7 Group messaging loop status</p>
+            </div>
+            <button id="masterToggleBtn" onclick="toggleBot()" class="px-6 py-2.5 rounded-lg font-bold text-sm tracking-wide shadow-lg flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white">
+                <i class="fa-solid fa-play" id="masterBtnIcon"></i> <span id="masterBtnText">START BOT</span>
+            </button>
+        </div>
+
+        <!-- 1. SESSION MANAGER SECTION -->
+        <section id="sessionsSection" class="panel-card overflow-hidden">
+            <div class="flex justify-between items-center p-4 border-b border-[#2d2448]">
+                <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-users text-purple-400"></i>
+                    <h2 class="font-bold text-sm tracking-wide text-gray-200">SESSION MANAGER</h2>
+                </div>
+                <button onclick="openAddSessionModal()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-900/60 hover:bg-purple-800 text-purple-200 border border-purple-700/50 flex items-center gap-1.5">
+                    <i class="fa-solid fa-plus"></i> ADD SESSION
+                </button>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                    <thead class="bg-[#1a1630] text-gray-400 uppercase border-b border-[#2d2448]">
+                        <tr>
+                            <th class="p-3">#</th>
+                            <th class="p-3">Session Name (Username)</th>
+                            <th class="p-3">Status</th>
+                            <th class="p-3 text-right">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="sessionsTableBody" class="divide-y divide-[#2d2448]/50">
+                        <!-- Populated by JS -->
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="p-3 bg-[#1a1630]/40 text-xs text-gray-400 font-medium" id="totalSessionsFooter">
+                TOTAL: 0 SESSIONS
+            </div>
+        </section>
+
+        <!-- 2. GROUPS MANAGER SECTION -->
+        <section id="groupsSection" class="panel-card overflow-hidden">
+            <div class="flex justify-between items-center p-4 border-b border-[#2d2448]">
+                <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-comments text-indigo-400"></i>
+                    <h2 class="font-bold text-sm tracking-wide text-gray-200">TARGET GROUPS MANAGER</h2>
+                </div>
+                <div class="flex gap-2">
+                    <button onclick="autoFetchGroups()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-900/60 hover:bg-indigo-800 text-indigo-200 border border-indigo-700/50 flex items-center gap-1.5">
+                        <i class="fa-solid fa-bolt"></i> AUTO FETCH
+                    </button>
+                    <button onclick="openAddGroupModal()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-900/60 hover:bg-purple-800 text-purple-200 border border-purple-700/50 flex items-center gap-1.5">
+                        <i class="fa-solid fa-plus"></i> ADD MANUAL
+                    </button>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                    <thead class="bg-[#1a1630] text-gray-400 uppercase border-b border-[#2d2448]">
+                        <tr>
+                            <th class="p-3">Thread ID</th>
+                            <th class="p-3">Group Name</th>
+                            <th class="p-3">Source</th>
+                            <th class="p-3 text-right">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="groupsTableBody" class="divide-y divide-[#2d2448]/50">
+                        <!-- Populated by JS -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- 3. MESSAGE SENDER & ROTATION CONFIG SECTION -->
+        <section id="messagesSection" class="panel-card p-4 space-y-4">
+            <div class="flex justify-between items-center border-b border-[#2d2448] pb-3">
+                <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-paper-plane text-purple-400"></i>
+                    <h2 class="font-bold text-sm tracking-wide text-gray-200">MESSAGE SENDER & ROTATION</h2>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-xs text-gray-400">DELAY (SEC):</span>
+                    <input type="number" id="delayMinInput" value="10" min="1" max="60" class="panel-input w-16 px-2 py-1 rounded text-center text-xs">
+                    <span class="text-xs text-gray-400">-</span>
+                    <input type="number" id="delayMaxInput" value="13" min="1" max="60" class="panel-input w-16 px-2 py-1 rounded text-center text-xs">
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-xs text-gray-400 mb-1">GROUP BASE NAME (renamed every 3rd round)</label>
+                    <input type="text" id="groupBaseNameInput" placeholder="UPSxGOD VIP" class="panel-input w-full p-2.5 rounded-lg text-xs">
+                </div>
+                <div>
+                    <label class="block text-xs text-gray-400 mb-1">ROUND PAUSE INTERVAL (Seconds)</label>
+                    <input type="number" id="roundPauseInput" value="300" class="panel-input w-full p-2.5 rounded-lg text-xs" placeholder="300">
+                </div>
+            </div>
+
+            <div>
+                <label class="block text-xs text-gray-400 mb-1">ROTATING MESSAGES (One message per line)</label>
+                <textarea id="messagesTextArea" rows="4" class="panel-input w-full p-3 rounded-lg text-xs font-mono" placeholder="Type rotating messages here..."></textarea>
+            </div>
+
+            <div class="flex justify-end">
+                <button onclick="saveConfig()" class="btn-purple px-5 py-2 rounded-lg text-xs font-bold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-floppy-disk"></i> SAVE CONFIGURATION
+                </button>
+            </div>
+        </section>
+
+        <!-- 4. LOGS SECTION -->
+        <section id="logsSection" class="panel-card overflow-hidden">
+            <div class="flex justify-between items-center p-4 border-b border-[#2d2448]">
+                <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-terminal text-purple-400"></i>
+                    <h2 class="font-bold text-sm tracking-wide text-gray-200">ACTIVITY LOGS</h2>
+                </div>
+                <button onclick="clearLogs()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-950/60 hover:bg-red-900 text-red-300 border border-red-800/50 flex items-center gap-1.5">
+                    <i class="fa-solid fa-trash"></i> CLEAR
+                </button>
+            </div>
+
+            <div id="logsContainer" class="p-4 space-y-2 max-h-96 overflow-y-auto font-mono text-xs bg-[#0b0914]/50">
+                <!-- Log items rendered here -->
+            </div>
+        </section>
+
+    </main>
+
+    <!-- BOTTOM NAVIGATION BAR -->
+    <nav class="fixed bottom-0 left-0 right-0 bg-[#131022]/95 backdrop-blur border-t border-[#2d2448] py-2 px-6 flex justify-around items-center z-50">
+        <a href="#sessionsSection" class="flex flex-col items-center text-purple-400 hover:text-purple-300 transition">
+            <i class="fa-solid fa-chart-pie text-lg"></i>
+            <span class="text-[10px] mt-1 font-medium">Dashboard</span>
+        </a>
+        <a href="#sessionsSection" class="flex flex-col items-center text-gray-400 hover:text-purple-300 transition">
+            <i class="fa-solid fa-users text-lg"></i>
+            <span class="text-[10px] mt-1 font-medium">Sessions</span>
+        </a>
+        <a href="#groupsSection" class="flex flex-col items-center text-gray-400 hover:text-purple-300 transition">
+            <i class="fa-solid fa-comments text-lg"></i>
+            <span class="text-[10px] mt-1 font-medium">Groups</span>
+        </a>
+        <a href="#logsSection" class="flex flex-col items-center text-gray-400 hover:text-purple-300 transition">
+            <i class="fa-solid fa-list text-lg"></i>
+            <span class="text-[10px] mt-1 font-medium">Logs</span>
+        </a>
+        <a href="#messagesSection" class="flex flex-col items-center text-gray-400 hover:text-purple-300 transition">
+            <i class="fa-solid fa-gear text-lg"></i>
+            <span class="text-[10px] mt-1 font-medium">Settings</span>
+        </a>
+    </nav>
+
+    <!-- ADD SESSION MODAL -->
+    <div id="addSessionModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden z-50 flex items-center justify-center p-4">
+        <div class="panel-card max-w-md w-full p-6 space-y-4">
+            <div class="flex justify-between items-center border-b border-[#2d2448] pb-3">
+                <h3 class="font-bold text-sm text-white">Add Instagram Account Session</h3>
+                <button onclick="closeAddSessionModal()" class="text-gray-400 hover:text-white"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            
+            <div class="space-y-3 text-xs">
+                <div>
+                    <label class="block text-gray-400 mb-1">LOGIN TYPE</label>
+                    <select id="loginTypeSelect" onchange="toggleLoginInputs()" class="panel-input w-full p-2.5 rounded-lg">
+                        <option value="sessionid">Session ID (sessionid cookie)</option>
+                        <option value="credentials">Username & Password</option>
+                    </select>
+                </div>
+                
+                <div>
+                    <label class="block text-gray-400 mb-1">INSTAGRAM USERNAME</label>
+                    <input type="text" id="modalUsername" class="panel-input w-full p-2.5 rounded-lg" placeholder="e.g. arav_rathore">
+                </div>
+                
+                <div id="sessionIdFieldContainer">
+                    <label class="block text-gray-400 mb-1">SESSION ID (sessionid cookie value)</label>
+                    <input type="text" id="modalSessionId" class="panel-input w-full p-2.5 rounded-lg font-mono" placeholder="instagram sessionid cookie string">
+                </div>
+                
+                <div id="credentialsFieldContainer" class="hidden space-y-3">
+                    <div>
+                        <label class="block text-gray-400 mb-1">PASSWORD</label>
+                        <input type="password" id="modalPassword" class="panel-input w-full p-2.5 rounded-lg" placeholder="Instagram account password">
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-2">
+                <button onclick="closeAddSessionModal()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-gray-800 text-gray-300 hover:bg-gray-700">Cancel</button>
+                <button onclick="submitAddSession()" class="btn-purple px-4 py-2 rounded-lg text-xs font-bold text-white">Login & Add</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ADD GROUP MODAL -->
+    <div id="addGroupModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden z-50 flex items-center justify-center p-4">
+        <div class="panel-card max-w-md w-full p-6 space-y-4">
+            <div class="flex justify-between items-center border-b border-[#2d2448] pb-3">
+                <h3 class="font-bold text-sm text-white">Add Target Instagram Group</h3>
+                <button onclick="closeAddGroupModal()" class="text-gray-400 hover:text-white"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            
+            <div class="space-y-3 text-xs">
+                <div>
+                    <label class="block text-gray-400 mb-1">GROUP THREAD ID OR DIRECT LINK</label>
+                    <input type="text" id="modalThreadId" class="panel-input w-full p-2.5 rounded-lg font-mono" placeholder="e.g. 3402823668417103009491281...">
+                </div>
+                <div>
+                    <label class="block text-gray-400 mb-1">GROUP DISPLAY NAME</label>
+                    <input type="text" id="modalGroupName" class="panel-input w-full p-2.5 rounded-lg" placeholder="e.g. VIP Crypto Lounge">
+                </div>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-2">
+                <button onclick="closeAddGroupModal()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-gray-800 text-gray-300 hover:bg-gray-700">Cancel</button>
+                <button onclick="submitAddGroup()" class="btn-purple px-4 py-2 rounded-lg text-xs font-bold text-white">Add Group</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        
+        function fetchStatus() {
+            fetch('/api/status')
+                .then(res => res.json())
+                .then(data => {
+                    updateUIState(data);
+                });
+        }
+
+        function updateUIState(data) {
+            const sessionList = data.sessions || [];
+            const groupList = data.groups || [];
+            const onlineCount = sessionList.filter(session => session.status === 'Online').length;
+            document.getElementById('statRounds').textContent = data.stats?.roundCount || 0;
+            document.getElementById('statSent').textContent = data.stats?.totalSent || 0;
+            document.getElementById('statOnline').textContent = `${onlineCount} / ${sessionList.length}`;
+            document.getElementById('statGroups').textContent = groupList.length;
+            
+            const isRunning = Boolean(data.botRunning);
+            const dot = document.getElementById('botStatusDot');
+            const txt = document.getElementById('botStatusText');
+            const btn = document.getElementById('masterToggleBtn');
+            const btnIcon = document.getElementById('masterBtnIcon');
+            const btnText = document.getElementById('masterBtnText');
+            
+            if (isRunning) {
+                dot.className = "status-dot status-online animate-pulse";
+                txt.textContent = "RUNNING";
+                btn.className = "px-6 py-2.5 rounded-lg font-bold text-sm tracking-wide shadow-lg flex items-center gap-2 bg-red-600 hover:bg-red-500 text-white";
+                btnIcon.className = "fa-solid fa-stop";
+                btnText.textContent = "STOP BOT";
+            } else {
+                dot.className = "status-dot status-error";
+                txt.textContent = "STOPPED";
+                btn.className = "px-6 py-2.5 rounded-lg font-bold text-sm tracking-wide shadow-lg flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white";
+                btnIcon.className = "fa-solid fa-play";
+                btnText.textContent = "START BOT";
+            }
+            
+            if (data.config) {
+                if (document.activeElement !== document.getElementById('delayMinInput'))
+                    document.getElementById('delayMinInput').value = data.config.delayMin ?? 10;
+                if (document.activeElement !== document.getElementById('delayMaxInput'))
+                    document.getElementById('delayMaxInput').value = data.config.delayMax ?? 13;
+                if (document.activeElement !== document.getElementById('groupBaseNameInput'))
+                    document.getElementById('groupBaseNameInput').value = data.config.groupBaseName || "";
+                if (document.activeElement !== document.getElementById('roundPauseInput'))
+                    document.getElementById('roundPauseInput').value = data.config.roundPause ?? 300;
+                if (document.activeElement !== document.getElementById('messagesTextArea') && data.config.messages)
+                    document.getElementById('messagesTextArea').value = data.config.messages.join('\n');
+            }
+        }
+
+        function loadSessions() {
+            fetch('/api/sessions')
+                .then(res => res.json())
+                .then(sessions => {
+                    const tbody = document.getElementById('sessionsTableBody');
+                    tbody.innerHTML = '';
+                    sessions.forEach((s, idx) => {
+                        let statusBadge = '';
+                        if (s.status === 'Online') statusBadge = '<span class="status-dot status-online"></span>Online';
+                        else if (s.status === 'Error') statusBadge = '<span class="status-dot status-error"></span>Error';
+                        else statusBadge = '<span class="status-dot status-offline"></span>Offline';
+                        
+                        const tr = document.createElement('tr');
+                        tr.className = 'hover:bg-[#1a1630]/40 transition border-b border-[#2d2448]/30';
+                        tr.innerHTML = `
+                            <td class="p-3 text-gray-400">${idx + 1}</td>
+                            <td class="p-3 font-medium text-white">${s.username}</td>
+                            <td class="p-3">${statusBadge}</td>
+                            <td class="p-3 text-right space-x-1">
+                                <button onclick="sessionAction(${s.id}, 'play')" title="Start/Resume" class="p-1.5 rounded bg-purple-950 text-purple-300 hover:bg-purple-900"><i class="fa-solid fa-play"></i></button>
+                                <button onclick="sessionAction(${s.id}, 'stop')" title="Stop" class="p-1.5 rounded bg-gray-800 text-gray-300 hover:bg-gray-700"><i class="fa-solid fa-square"></i></button>
+                                <button onclick="deleteSession(${s.id})" title="Delete" class="p-1.5 rounded bg-red-950 text-red-300 hover:bg-red-900"><i class="fa-solid fa-trash"></i></button>
+                            </td>
+                        `;
+                        tbody.appendChild(tr);
+                    });
+                    document.getElementById('totalSessionsFooter').textContent = `TOTAL: ${sessions.length} SESSIONS`;
+                });
+        }
+
+        function loadGroups() {
+            fetch('/api/groups')
+                .then(res => res.json())
+                .then(groups => {
+                    const tbody = document.getElementById('groupsTableBody');
+                    tbody.innerHTML = '';
+                    groups.forEach(g => {
+                        const tr = document.createElement('tr');
+                        tr.className = 'hover:bg-[#1a1630]/40 transition border-b border-[#2d2448]/30';
+                        tr.innerHTML = `
+                            <td class="p-3 font-mono text-gray-400 text-[11px]">${g.id}</td>
+                            <td class="p-3 font-medium text-white">${g.name}</td>
+                            <td class="p-3"><span class="px-2 py-0.5 rounded text-[10px] bg-purple-950 text-purple-300 border border-purple-800">${g.source}</span></td>
+                            <td class="p-3 text-right">
+                                <button onclick="deleteGroup('${g.id}')" title="Delete Group" class="p-1.5 rounded bg-red-950 text-red-300 hover:bg-red-900"><i class="fa-solid fa-trash"></i></button>
+                            </td>
+                        `;
+                        tbody.appendChild(tr);
+                    });
+                });
+        }
+
+        socket.on('initial_state', function(data) {
+            updateUIState(data);
+            renderLogs(data.logs || []);
+        });
+        socket.on('state_update', function(data) {
+            updateUIState(data);
+            loadSessions();
+            loadGroups();
+            renderLogs(data.logs || []);
+        });
+        socket.on('log_message', function(log) {
+            appendLogToDOM(log);
+        });
+        socket.on('logs_cleared', function() {
+            document.getElementById('logsContainer').innerHTML = '';
+        });
+
+        function renderLogs(logEntries) {
+            const container = document.getElementById('logsContainer');
+            container.innerHTML = '';
+            [...logEntries].reverse().forEach(appendLogToDOM);
+        }
+
+        function appendLogToDOM(log) {
+            const container = document.getElementById('logsContainer');
+            const div = document.createElement('div');
+            div.className = 'flex items-center justify-between py-1 border-b border-[#2d2448]/30 text-[11px]';
+            
+            let badgeClass = 'badge-info';
+            if (log.level === 'SUCCESS') badgeClass = 'badge-success';
+            else if (log.level === 'ERROR') badgeClass = 'badge-error';
+            else if (log.level === 'SENT') badgeClass = 'badge-sent';
+            
+            div.innerHTML = `
+                <div class="flex items-center gap-2 overflow-hidden">
+                    <span class="text-gray-500">${log.timestamp}</span>
+                    <span class="status-dot ${log.level === 'SUCCESS' ? 'status-online' : log.level === 'ERROR' ? 'status-error' : 'status-offline'}"></span>
+                    <span class="text-gray-300 truncate">${log.message}</span>
+                </div>
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold ${badgeClass}">${log.level}</span>
+            `;
+            container.appendChild(div);
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function clearLogs() {
+            fetch('/api/logs', {method: 'DELETE'})
+                .then(() => {
+                    document.getElementById('logsContainer').innerHTML = '';
+                });
+        }
+
+        function toggleBot() {
+            fetch('/api/status').then(res => res.json()).then(data => {
+                const action = data.botRunning ? 'stop' : 'start';
+                fetch('/api/bot/toggle', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({action: action})
+                }).then(res => res.json()).then(resp => {
+                    fetchStatus();
+                });
+            });
+        }
+
+        function sessionAction(id, action) {
+            fetch(`/api/sessions/${id}`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({action: action})
+            }).then(res => res.json()).then(resp => {
+                loadSessions();
+                fetchStatus();
+            });
+        }
+
+        function deleteSession(id) {
+            if (!confirm('Are you sure you want to delete this session?')) return;
+            fetch(`/api/sessions/${id}`, {method: 'DELETE'})
+                .then(res => res.json()).then(resp => {
+                    loadSessions();
+                    fetchStatus();
+                });
+        }
+
+        function deleteGroup(id) {
+            if (!confirm('Are you sure you want to delete this group?')) return;
+            fetch(`/api/groups/${id}`, {method: 'DELETE'})
+                .then(res => res.json()).then(resp => {
+                    loadGroups();
+                    fetchStatus();
+                });
+        }
+
+        function autoFetchGroups() {
+            fetch('/api/groups', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({action: 'auto'})
+            }).then(res => res.json()).then(resp => {
+                loadGroups();
+                fetchStatus();
+            });
+        }
+
+        function saveConfig() {
+            const delayMin = parseFloat(document.getElementById('delayMinInput').value) || 10;
+            const delayMax = parseFloat(document.getElementById('delayMaxInput').value) || 13;
+            const groupBaseName = document.getElementById('groupBaseNameInput').value;
+            const roundPause = parseInt(document.getElementById('roundPauseInput').value) || 300;
+            const messagesText = document.getElementById('messagesTextArea').value;
+            const messages = messagesText.split('\n').filter(m => m.trim().length > 0);
+            
+            fetch('/api/config', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    delayMin, delayMax, groupBaseName, roundPause, messages
+                })
+            }).then(res => res.json()).then(resp => {
+                alert('Configuration saved successfully!');
+            });
+        }
+
+        function openAddSessionModal() {
+            document.getElementById('addSessionModal').classList.remove('hidden');
+        }
+        function closeAddSessionModal() {
+            document.getElementById('addSessionModal').classList.add('hidden');
+        }
+        function toggleLoginInputs() {
+            const type = document.getElementById('loginTypeSelect').value;
+            if (type === 'sessionid') {
+                document.getElementById('sessionIdFieldContainer').classList.remove('hidden');
+                document.getElementById('credentialsFieldContainer').classList.add('hidden');
+            } else {
+                document.getElementById('sessionIdFieldContainer').classList.add('hidden');
+                document.getElementById('credentialsFieldContainer').classList.remove('hidden');
+            }
+        }
+        function submitAddSession() {
+            const login_type = document.getElementById('loginTypeSelect').value;
+            const username = document.getElementById('modalUsername').value;
+            const sessionid = document.getElementById('modalSessionId').value;
+            const password = document.getElementById('modalPassword').value;
+            
+            if (!username) {
+                alert('Please enter a username');
+                return;
+            }
+            
+            fetch('/api/sessions', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({login_type, username, sessionid, password})
+            }).then(res => res.json()).then(resp => {
+                if (resp.success) {
+                    closeAddSessionModal();
+                    loadSessions();
+                    fetchStatus();
+                    document.getElementById('modalUsername').value = '';
+                    document.getElementById('modalSessionId').value = '';
+                    document.getElementById('modalPassword').value = '';
+                } else {
+                    alert('Error: ' + (resp.error || 'Failed to login'));
+                }
+            });
+        }
+
+        function openAddGroupModal() {
+            document.getElementById('addGroupModal').classList.remove('hidden');
+        }
+        function closeAddGroupModal() {
+            document.getElementById('addGroupModal').classList.add('hidden');
+        }
+        function submitAddGroup() {
+            const thread_id = document.getElementById('modalThreadId').value;
+            const name = document.getElementById('modalGroupName').value || 'Custom Group';
+            if (!thread_id) {
+                alert('Please enter Thread ID or link');
+                return;
+            }
+            fetch('/api/groups', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({action: 'manual', thread_id, name})
+            }).then(res => res.json()).then(resp => {
+                if (resp.success) {
+                    closeAddGroupModal();
+                    loadGroups();
+                    fetchStatus();
+                    document.getElementById('modalThreadId').value = '';
+                    document.getElementById('modalGroupName').value = '';
+                }
+            });
+        }
+
+        loadSessions();
+        loadGroups();
+        fetchStatus();
+    </script>
+</body>
+</html>
